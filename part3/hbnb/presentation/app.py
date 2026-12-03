@@ -156,6 +156,21 @@ def create_app(config: object | dict | None = None):
     def _sanitize_amenity(obj: dict) -> dict:
         return dict(obj)
 
+    def _sanitize_review(obj: dict) -> dict:
+        out = dict(obj)
+        user_id = out.get("user_id")
+        if user_id:
+            try:
+                author = facade.get("User", user_id)
+                out["user_name"] = (
+                    f"{author.get('first_name', '')} {author.get('last_name', '')}".strip()
+                    or author.get("email")
+                )
+                out["user_email"] = author.get("email")
+            except NotFoundError:
+                out["user_name"] = "Former user"
+        return out
+
     def _sanitize_place(obj: dict) -> dict:
         out = dict(obj)
         owner_id = out.get("user_id")
@@ -191,7 +206,7 @@ def create_app(config: object | dict | None = None):
             ]
         except NotFoundError:
             place_reviews = []
-        out["reviews"] = place_reviews
+        out["reviews"] = [_sanitize_review(r) for r in place_reviews]
         return out
 
     def _ensure_auth_allowed():
@@ -558,9 +573,9 @@ def create_app(config: object | dict | None = None):
                 obj = facade.create("Review", payload)
             except ValidationError as e:
                 return {"error": str(e)}, 400
-            return obj, 201
+            return _sanitize_review(obj), 201
         items = facade.list("Review")
-        return jsonify(items)
+        return jsonify([_sanitize_review(i) for i in items])
 
     @app.route("/api/v1/reviews/<string:obj_id>", methods=["GET", "PUT", "DELETE"])
     def review_item(obj_id: str):
@@ -569,7 +584,7 @@ def create_app(config: object | dict | None = None):
                 obj = facade.get("Review", obj_id)
             except NotFoundError:
                 return {"error": "Not found"}, 404
-            return obj
+            return _sanitize_review(obj)
         if request.method == "PUT":
             payload = request.get_json() or {}
             if not isinstance(payload, dict):
@@ -596,7 +611,7 @@ def create_app(config: object | dict | None = None):
                 return {"error": "Not found"}, 404
             except ValidationError as e:
                 return {"error": str(e)}, 400
-            return obj
+            return _sanitize_review(obj)
         # DELETE
         # DELETE: only owner or admin
         if current_app.config.get("ENABLE_AUTH"):

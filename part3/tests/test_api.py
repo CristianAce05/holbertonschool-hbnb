@@ -148,6 +148,36 @@ class HBNBApiTestCase(unittest.TestCase):
         r = self.client.get(f"/api/v1/reviews/{rid}")
         self.assertEqual(r.status_code, 404)
 
+    def test_review_includes_author_name(self):
+        # a review response (standalone and embedded in its place) should
+        # resolve the author's name instead of exposing a bare user_id
+        r = self.post_json(
+            "/api/v1/users",
+            {
+                "email": "author@example.com",
+                "password": "pw",
+                "first_name": "Jane",
+                "last_name": "Doe",
+            },
+        )
+        uid = r.get_json()["id"]
+        r = self.post_json("/api/v1/places", {"name": "AuthorPlace", "user_id": uid})
+        pid = r.get_json()["id"]
+        r = self.post_json(
+            "/api/v1/reviews", {"user_id": uid, "place_id": pid, "text": "Nice"}
+        )
+        self.assertEqual(r.status_code, 201)
+        review = r.get_json()
+        self.assertEqual(review.get("user_name"), "Jane Doe")
+
+        r = self.client.get(f"/api/v1/reviews/{review['id']}")
+        self.assertEqual(r.get_json().get("user_name"), "Jane Doe")
+
+        r = self.client.get(f"/api/v1/places/{pid}")
+        place = r.get_json()
+        embedded = next(x for x in place["reviews"] if x["id"] == review["id"])
+        self.assertEqual(embedded.get("user_name"), "Jane Doe")
+
 
 if __name__ == "__main__":
     unittest.main()
